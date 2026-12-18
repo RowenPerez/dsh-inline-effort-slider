@@ -12,12 +12,24 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
+    const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React;
 
     const NS = 'inline-effort-slider';
     const SLOT = 'conversation.input.right';
     const ID = 'inline-effort-slider';
     const EMPTY = Object.freeze({ current: null, groups: [], failures: [], status: 'idle', pending: null, error: null });
+    const RANGE_STEPS = 1000;
+
+    // A cool-to-warm perceptual (OKLCH) aurora. Lightness and chroma are kept
+    // nearly constant while hue walks steadily from ice blue to rose pink, so
+    // neighbouring reasoning levels never jump in brightness or hue abruptly.
+    const EFFORT_PALETTE = Object.freeze([
+      Object.freeze({ at: 0.00, l: 0.72, c: 0.140, h: 250 }),
+      Object.freeze({ at: 0.25, l: 0.72, c: 0.155, h: 274 }),
+      Object.freeze({ at: 0.50, l: 0.73, c: 0.170, h: 298 }),
+      Object.freeze({ at: 0.75, l: 0.74, c: 0.180, h: 322 }),
+      Object.freeze({ at: 1.00, l: 0.75, c: 0.165, h: 346 }),
+    ]);
 
     const DICT = {
       en: {
@@ -36,6 +48,7 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .dshes-root {
+  --dshes-accent: oklch(0.72 0.14 250);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -45,6 +58,7 @@ window.__ModuleLoader__.load({
   padding: 0 9px 0 10px;
   box-sizing: border-box;
   border: 1px solid var(--dsw-alias-border-l1);
+  border-color: color-mix(in oklab, var(--dshes-accent) 38%, var(--dsw-alias-border-l1));
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
@@ -53,6 +67,11 @@ window.__ModuleLoader__.load({
   white-space: nowrap;
   user-select: none;
   flex: 0 1 auto;
+  transition: border-color 160ms ease;
+}
+.dshes-root[data-dragging='true'] {
+  transition: none;
+  cursor: grabbing;
 }
 .dshes-caption {
   color: var(--dsw-alias-label-secondary);
@@ -69,11 +88,11 @@ window.__ModuleLoader__.load({
   border: 0;
   background: transparent;
   cursor: pointer;
-  accent-color: var(--dsw-alias-brand-primary);
+  accent-color: var(--dshes-accent);
   touch-action: pan-y;
 }
 .dshes-range:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline: 2px solid var(--dshes-accent);
   outline-offset: 2px;
   border-radius: 999px;
 }
@@ -81,13 +100,19 @@ window.__ModuleLoader__.load({
   width: 100%;
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(
-    to right,
-    var(--dsw-alias-brand-primary) 0,
-    var(--dsw-alias-brand-primary) var(--dshes-progress, 0%),
-    var(--dsw-alias-border-l2) var(--dshes-progress, 0%),
-    var(--dsw-alias-border-l2) 100%
-  );
+  background-color: var(--dsw-alias-border-l2);
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      transparent var(--dshes-progress, 0%),
+      var(--dsw-alias-border-l2) var(--dshes-progress, 0%),
+      var(--dsw-alias-border-l2) 100%
+    ),
+    var(--dshes-rail);
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 100% 100%;
 }
 .dshes-range::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -98,20 +123,35 @@ window.__ModuleLoader__.load({
   box-sizing: border-box;
   border: 2px solid var(--dsw-alias-bg-layer-1);
   border-radius: 50%;
-  background: var(--dsw-alias-brand-primary);
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--dshes-accent) 72%, var(--dsw-alias-label-primary)) 0%,
+    var(--dshes-accent) 62%
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--dshes-accent) 52%, var(--dsw-alias-border-l2)),
+    0 0 7px color-mix(in oklab, var(--dshes-accent) 42%, transparent);
   cursor: grab;
 }
 .dshes-range:active::-webkit-slider-thumb { cursor: grabbing; }
 .dshes-range::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: var(--dsw-alias-border-l2);
+  background-color: var(--dsw-alias-border-l2);
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      transparent var(--dshes-progress, 0%),
+      var(--dsw-alias-border-l2) var(--dshes-progress, 0%),
+      var(--dsw-alias-border-l2) 100%
+    ),
+    var(--dshes-rail);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 .dshes-range::-moz-range-progress {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dsw-alias-brand-primary);
+  background: transparent;
 }
 .dshes-range::-moz-range-thumb {
   width: 14px;
@@ -119,13 +159,16 @@ window.__ModuleLoader__.load({
   box-sizing: border-box;
   border: 2px solid var(--dsw-alias-bg-layer-1);
   border-radius: 50%;
-  background: var(--dsw-alias-brand-primary);
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2);
+  background: var(--dshes-accent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--dshes-accent) 52%, var(--dsw-alias-border-l2)),
+    0 0 7px color-mix(in oklab, var(--dshes-accent) 42%, transparent);
 }
 .dshes-value {
   min-width: 38px;
   text-align: right;
   color: var(--dsw-alias-label-primary);
+  color: color-mix(in oklab, var(--dshes-accent) 70%, var(--dsw-alias-label-primary));
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -140,7 +183,7 @@ window.__ModuleLoader__.load({
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--dsw-alias-brand-primary);
+  background: var(--dshes-accent);
   opacity: 0.8;
   flex: none;
 }
@@ -165,6 +208,72 @@ window.__ModuleLoader__.load({
   .dshes-range { width: 66px; }
 }
 `;
+
+    function clampUnit(value) {
+      if (!Number.isFinite(value)) return 0;
+      return Math.max(0, Math.min(1, value));
+    }
+
+    /**
+     * Sample the OKLCH aurora at any continuous position t (0 = lowest level,
+     * 1 = highest). The hue walks monotonically so adjacent reasoning levels
+     * differ mainly by a small, predictable hue shift; lightness/chroma stay
+     * close, which is what makes the transitions feel smooth rather than
+     * striped or neon-broken.
+     */
+    function paletteAt(t) {
+      const x = clampUnit(t);
+      let left = EFFORT_PALETTE[0];
+      let right = EFFORT_PALETTE[EFFORT_PALETTE.length - 1];
+      for (let i = 0; i < EFFORT_PALETTE.length - 1; i += 1) {
+        if (x <= EFFORT_PALETTE[i + 1].at) {
+          left = EFFORT_PALETTE[i];
+          right = EFFORT_PALETTE[i + 1];
+          break;
+        }
+      }
+      const span = right.at - left.at;
+      const u = span > 0 ? (x - left.at) / span : 0;
+      const l = left.l + (right.l - left.l) * u;
+      const c = left.c + (right.c - left.c) * u;
+      const hue = left.h + (right.h - left.h) * u;
+      return {
+        l,
+        c,
+        h: hue,
+        css: `oklch(${l.toFixed(3)} ${c.toFixed(3)} ${hue.toFixed(1)})`,
+      };
+    }
+
+    /** Level colors and the full-width rail gradient for the currently advertised levels. */
+    function effortPaletteFor(levels) {
+      const count = Array.isArray(levels) ? levels.length : 0;
+      if (count === 0) return { colors: [], rail: 'linear-gradient(90deg, currentColor, currentColor)' };
+      if (count === 1) {
+        const only = paletteAt(0.5).css;
+        return { colors: [only], rail: `linear-gradient(90deg, ${only} 0%, ${only} 100%)` };
+      }
+      const colors = [];
+      const stops = [];
+      for (let i = 0; i < count; i += 1) {
+        const color = paletteAt(i / (count - 1)).css;
+        colors.push(color);
+        stops.push(`${color} ${((i / (count - 1)) * 100).toFixed(2)}%`);
+      }
+      return { colors, rail: `linear-gradient(90deg, ${stops.join(', ')})` };
+    }
+
+    /** Quantize a continuous range value (0..RANGE_STEPS) to the nearest advertised level. */
+    function nearestLevelIndex(value, count) {
+      if (count <= 1) return 0;
+      const f = clampUnit(Number(value) / RANGE_STEPS);
+      return Math.max(0, Math.min(count - 1, Math.round(f * (count - 1))));
+    }
+
+    function rangeValueForLevel(index, count) {
+      if (count <= 1) return 0;
+      return Math.round(index * RANGE_STEPS / (count - 1));
+    }
 
     /** Locate the selected provider + model entry in a ModelDirectory snapshot. */
     function modelOf(state, selection) {
@@ -319,6 +428,14 @@ window.__ModuleLoader__.load({
       const [directory, state] = useModelDirectory(ctx, sessionId);
       const [localError, setLocalError] = useState(null);
       const requestSeq = useRef(0);
+      const rangeRef = useRef(null);
+      const rootRef = useRef(null);
+      const valueLabelRef = useRef(null);
+      const shownIndexRef = useRef(null);
+      const draggingRef = useRef(false);
+      const latestRangeValueRef = useRef(0);
+      const rafRef = useRef(null);
+      const finishDragRef = useRef(null);
 
       const commit = useCallback((effortId) => {
         if (directory === null) return;
@@ -354,20 +471,100 @@ window.__ModuleLoader__.load({
       }, [directory]);
 
       const levels = levelsOf(state);
-      if (levels.length < 2) return null;
-
+      const levelsKey = levels.map(level => `${level.id}\u0000${level.name}`).join('\u0001');
+      const palette = useMemo(() => effortPaletteFor(levels), [levelsKey]);
       const activeId = effectiveLevel(state, levels);
       let index = indexOfLevel(levels, activeId);
       if (index < 0) index = 0;
-      const level = levels[index];
+      const level = levels[index] ?? null;
       const progress = levels.length > 1 ? `${(index / (levels.length - 1)) * 100}%` : '0%';
       const busy = state.status === 'selecting' || (state.pending !== null && state.pending !== undefined);
       const errorText = localError ?? (state.error ? String(state.error) : null);
       const listNames = levels.map(item => item.name).join(' / ');
 
+      /**
+       * Paint the continuous drag state straight onto the DOM. No React state
+       * is written here, so pointer movement never schedules a React render.
+       */
+      function paintVisual(rawValue) {
+        const root = rootRef.current;
+        const range = rangeRef.current;
+        const count = levels.length;
+        if (root === null || range === null || count < 2) return;
+        const value = Math.max(0, Math.min(RANGE_STEPS, Number(rawValue) || 0));
+        const fraction = clampUnit(value / RANGE_STEPS);
+        const near = nearestLevelIndex(value, count);
+
+        root.style.setProperty('--dshes-accent', paletteAt(fraction).css);
+        root.style.setProperty('--dshes-progress', `${(fraction * 100).toFixed(2)}%`);
+        if (shownIndexRef.current !== near) {
+          shownIndexRef.current = near;
+          if (valueLabelRef.current !== null) valueLabelRef.current.textContent = levels[near].name;
+          range.setAttribute('aria-valuetext', levels[near].name);
+          root.dataset.effortId = levels[near].id;
+          root.dataset.effortIndex = String(near);
+        }
+      }
+
+      function snapAndCommit(rawValue) {
+        const input = rangeRef.current;
+        if (input === null || levels.length < 2) return;
+        const near = nearestLevelIndex(rawValue, levels.length);
+        const target = rangeValueForLevel(near, levels.length);
+        input.value = String(target);
+        paintVisual(target);
+        commit(levels[near].id);
+      }
+
+      function finishDrag() {
+        if (!draggingRef.current) return;
+        draggingRef.current = false;
+        if (rootRef.current !== null) rootRef.current.removeAttribute('data-dragging');
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        const input = rangeRef.current;
+        if (input === null) return;
+        snapAndCommit(Number(input.value) || 0);
+      }
+      finishDragRef.current = finishDrag;
+
+      // One global pointer-up listener means a drag that leaves the 82px track
+      // still finishes and commits exactly once. It is installed once, not per move.
+      useEffect(() => {
+        const onPointerEnd = () => {
+          if (typeof finishDragRef.current === 'function') finishDragRef.current();
+        };
+        window.addEventListener('pointerup', onPointerEnd, true);
+        window.addEventListener('pointercancel', onPointerEnd, true);
+        return () => {
+          window.removeEventListener('pointerup', onPointerEnd, true);
+          window.removeEventListener('pointercancel', onPointerEnd, true);
+        };
+      }, []);
+
+      useEffect(() => () => {
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      }, []);
+
+      // Keep the uncontrolled range in sync with committed/pending store state
+      // after a commit, external model change, rejection, or error rollback.
+      useLayoutEffect(() => {
+        if (draggingRef.current || levels.length < 2) return;
+        const input = rangeRef.current;
+        if (input === null) return;
+        const target = rangeValueForLevel(index, levels.length);
+        if (Number(input.value) !== target) input.value = String(target);
+        paintVisual(target);
+      });
+
+      if (levels.length < 2) return null;
+
       return h(React.Fragment, null,
         h('style', { 'data-dsh-inline-effort-slider-style': '' }, CSS),
         h('div', {
+          ref: rootRef,
           className: 'dshes-root',
           'data-dsh-inline-effort-slider': '',
           'data-effort-id': level.id,
@@ -375,27 +572,78 @@ window.__ModuleLoader__.load({
           'data-effort-count': levels.length,
           'data-busy': busy ? 'true' : 'false',
           title: errorText ? t('error', { message: errorText }) : t('tip', { levels: listNames }),
+          style: {
+            '--dshes-accent': palette.colors[index] ?? paletteAt(0).css,
+            '--dshes-progress': progress,
+            '--dshes-rail': palette.rail,
+          },
         },
         h('span', { className: 'dshes-caption', 'aria-hidden': 'true' }, t('label')),
         h('input', {
+          ref: rangeRef,
           className: 'dshes-range',
           type: 'range',
           min: 0,
-          max: levels.length - 1,
+          max: RANGE_STEPS,
           step: 1,
-          value: index,
+          defaultValue: rangeValueForLevel(index, levels.length),
           'aria-label': t('label'),
           'aria-valuetext': level.name,
           'aria-busy': busy ? 'true' : 'false',
           'aria-invalid': errorText ? 'true' : undefined,
-          style: { '--dshes-progress': progress },
+          onPointerDown: (event) => {
+            draggingRef.current = true;
+            latestRangeValueRef.current = Number(event.currentTarget.value) || 0;
+            if (rootRef.current !== null) rootRef.current.dataset.dragging = 'true';
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(() => {
+                rafRef.current = null;
+                paintVisual(latestRangeValueRef.current);
+              });
+            }
+          },
           onChange: (event) => {
-            const next = levels[Number(event.currentTarget.value)];
-            if (!next) return;
-            commit(next.id);
+            const value = Number(event.currentTarget.value) || 0;
+            if (draggingRef.current) {
+              latestRangeValueRef.current = value;
+              if (rafRef.current === null) {
+                rafRef.current = requestAnimationFrame(() => {
+                  rafRef.current = null;
+                  paintVisual(latestRangeValueRef.current);
+                });
+              }
+              return;
+            }
+            // Keyboard/assistive input that bypasses onKeyDown still commits once.
+            snapAndCommit(value);
+          },
+          onKeyDown: (event) => {
+            const count = levels.length;
+            let targetIndex = null;
+            if (event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+              targetIndex = Math.min(count - 1, nearestLevelIndex(Number(event.currentTarget.value) || 0, count) + 1);
+            } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown' || event.key === 'PageDown') {
+              targetIndex = Math.max(0, nearestLevelIndex(Number(event.currentTarget.value) || 0, count) - 1);
+            } else if (event.key === 'Home') {
+              targetIndex = 0;
+            } else if (event.key === 'End') {
+              targetIndex = count - 1;
+            }
+            if (targetIndex === null) return;
+            event.preventDefault();
+            const target = rangeValueForLevel(targetIndex, count);
+            event.currentTarget.value = String(target);
+            paintVisual(target);
+            commit(levels[targetIndex].id);
+          },
+          onPointerUp: () => {
+            if (typeof finishDragRef.current === 'function') finishDragRef.current();
+          },
+          onPointerCancel: () => {
+            if (typeof finishDragRef.current === 'function') finishDragRef.current();
           },
         }),
-        h('span', { className: 'dshes-value', 'data-dshes-value': '', 'aria-live': 'polite' }, level.name),
+        h('span', { ref: valueLabelRef, className: 'dshes-value', 'data-dshes-value': '', 'aria-live': 'polite' }, level.name),
         busy ? h('span', { className: 'dshes-bit dshes-busy', 'aria-hidden': 'true' }) : null,
         errorText ? h('span', { className: 'dshes-bit dshes-error', role: 'img', 'aria-label': errorText, title: errorText }, '!') : null,
         errorText ? h('span', { className: 'dshes-sr', role: 'status', 'aria-live': 'assertive' }, t('error', { message: errorText })) : null),
@@ -423,10 +671,15 @@ window.__ModuleLoader__.load({
       apply,
       __internals: {
         DICT,
+        EFFORT_PALETTE,
         modelOf,
         levelsOf,
         effectiveLevel,
         selectionForEffort,
+        paletteAt,
+        effortPaletteFor,
+        nearestLevelIndex,
+        rangeValueForLevel,
         InlineEffortSlider,
       },
     };

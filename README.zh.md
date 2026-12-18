@@ -2,22 +2,28 @@
 
 [English](README.md) | 中文
 
-一个直接嵌入 **DeepSeek Harness 聊天输入框工具行** 的可拖动推理等级滑块。拖动滑块即可切换当前模型的思考深度，无需点开模型菜单，也没有额外的确认或“应用”按钮。
+一个直接嵌入 **DeepSeek Harness 聊天输入框工具行** 的推理等级滑块。滑块跟随指针连续移动，颜色从冷蓝平滑走到玫粉；松手吸附到最近的可用等级。无需点开模型菜单，也没有额外的确认或“应用”按钮。
 
-![DSH 输入区中的思考深度滑块，当前档位显示为 High](assets/screenshot-1.png)
+![v1.1.0 的 DSH 输入区滑块：Max 档位，蓝到玫粉的渐变轨道与同色滑块](assets/screenshot-1.png)
 
-截图来自插件安装并激活后的真实 DSH Desktop 窗口。
+截图来自 v1.1.0 热更新进当前已安装插件后的真实 DSH Desktop 窗口。
 
-![同一滑块拖到当前模型最高档 Max](assets/screenshot-2.png)
-
-### 实机验证结果
+### 已确认行为（选择链路，自 v1.0.0 起未变）
 
 测试机为 DSH `0.3.0-rc.4`、DeepSeek 账号路由。安装后真实 DSH Desktop 输入框工具行中显示滑块，初始档位为 `High`。随后会话日志中的真实请求头依次记录到 **`reasoningEffort: "low"`**、**`"high"`**（拖回）、**`"max"`**（最高档）；测试结束后已把档位恢复为 `High`。槽位注册检查同样显示 `dsh-inline-effort-slider:inline-effort-slider` 为 `active: true`。这证明档位不只是界面显示变化，而是官方会话选择与下一次模型请求都使用了对应等级。
+
+### v1.1.0：更顺滑的拖动与渐变配色
+
+**卡顿根因。** v1.0.0 用受控的离散 range，并且每跨过一档就在 `onChange` 里调用 `directory.select()`。移动时同步写入模型 store 的 `pending`，`useSyncExternalStore` 随即让整个控件（style 元素、档位扫描、配色、range 值）重渲染，同时发起 Host 选择 RPC。快速拖动会叠加多次 pending 更新、RPC 往返与 React 提交，于是受控滑块会落后于指针；四档 `step=1` 也只能跳档，不能跟随指针。
+
+**优化手段。** range 改为非受控的连续原生控件（0..1000）。拖动期间 `onChange` 只记录最新数值并合并到一个 `requestAnimationFrame`，由回调通过 ref 直接更新 CSS 变量、档位文字和 ARIA 值；每次指针移动都不写 React state、不调用 `directory.select()`、不重渲染。指针抬起时才吸附到最近档位并只提交一次，提交的官方选择负载完全未变。方向键 / Home / End 每次按键只吸附一档并提交一次。单个全局 pointerup 监听器加 `dragging` 标记让释放幂等，滑出 82 px 轨道也能正常收尾。
+
+**渐变方案。** 每个档位从同一套 OKLCH 极光采样：色相 250°（冰蓝）→ 274° → 298°（紫）→ 322° → 346°（玫粉），明度只从 0.72 缓慢升到 0.75，彩度在 0.14–0.18 间平缓变化。色相单调且等距递进，不会出现亮度突变；滑块、边框、数值文字和已填充轨道使用连续插值的强调色，未填充轨道保持主题中性色。
 
 ## 功能
 
 - **嵌入输入区、随文档流排布：**在 composer 右侧工具行增加一个紧凑控件，位于提示词增强按钮之前；不覆盖编辑区、模型入口、麦克风或发送按钮。窗口较窄时由宿主自带的响应式机制收起模型文字，而滑块仍显示当前档位；更窄的视口会隐藏标题文字并缩短滑轨。
-- **拖动即切换：**原生 range 控件，滑块拖动跨过档位即提交新的推理等级，没有第二次点击。
+- **连续拖动、松手一次提交：**拖动时滑块、进度轨、强调色和最近档位文字按动画帧更新；松手后吸附到最近的真实档位并提交一次选择，没有第二次点击或菜单操作。
 - **显示当前等级：**轨道右侧显示 DSH 模型目录提供的等级名称（如 `High`）。保存过程中会显示一个小圆点，并把 `data-busy` 标记为 `true`。
 - **只显示模型真实支持的等级：**档位不写死为低/中/高。插件读取 DSH 官方模型目录里当前模型的 `reasoning.efforts`，顺序与名称全部来自宿主。模型不支持可调推理等级时不显示控件。
 - **与官方模型菜单共用同一选择通道：**提交完整的 `{ provider, model, reasoningEffort }` 到按会话的官方 `ModelDirectory.select()`；不改 provider/model，只改推理档位。下一次请求生效；正在执行的步骤按 DSH 语义保持开始时的档位。
@@ -44,7 +50,7 @@
 从 [最新 Release](https://github.com/RowenPerez/dsh-inline-effort-slider/releases/latest) 下载预构建 tarball 后添加：
 
 ```sh
-dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.0.0/dsh-inline-effort-slider-1.0.0.tgz
+dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.1.0/dsh-inline-effort-slider-1.1.0.tgz
 ```
 
 如果你的当前 profile 是 `web`，把 `desktop` 换成 `web`。
@@ -70,7 +76,7 @@ dsh plugin --profile desktop add "$PWD"
 
 1. 像平常一样在输入框里输入消息，或者先留一个草稿。
 2. 在聊天输入框底部工具行右侧找到写着 **思考深度** 的小胶囊。
-3. 向左/右拖动滑块，档位名称会立刻变化；每跨过一档，就提交一次新的推理等级。
+3. 向左/右拖动滑块：滑块连续跟随指针，轨道、边框、数值文字和最近的档位名称同步渐变色。松手后吸附到最近档位，这一次松手才提交新等级，不需要任何额外点击。
 4. 按 Enter 照常发送消息，不需要再点任何菜单。
 
 滑块位于 `conversation.input.right` 槽位、随文档流排布，不遮挡正文输入、附件、麦克风或发送/停止按钮。当前模型只有一个或没有推理档位时组件不渲染，避免出现无用的禁用控件。
@@ -98,7 +104,7 @@ dsh plugin --profile desktop add "$PWD"
 1. 通过 `ctx.modelDirectories.directoryFor(sessionId)` 解析官方按会话模型目录。
 2. 用 React `useSyncExternalStore` 订阅它的快照。
 3. 在 `groups` 中找到当前模型，读取 `model.reasoning.efforts` 与默认档位。
-4. 滑块变化时调用 `directory.select({ provider, model, reasoningEffort: level.id })`，由官方同一个 store 驱动 pending 与已提交状态。
+4. 指针抬起（或一次键盘步进）时吸附到最近档位，调用一次 `directory.select({ provider, model, reasoningEffort: level.id })`，由官方同一个 store 驱动 pending 与已提交状态。
 
 插件不维护第二份选择状态。没有 `dependencies`，没有构建步骤；只使用宿主提供的基础 React、槽位、locale 与模型目录服务。
 
@@ -111,7 +117,7 @@ node tests/slider.test.mjs
 node scripts/check-package.mjs
 ```
 
-测试覆盖：档位提取（顺序、名称、默认回退）、pending/current 选择、完整 provider/model 负载、无推理元数据模型。包检查会核对 `dsh.bundle` 与 `dsh.client` 清单、exports、locale 元数据和展示文件。除单元测试外，上面的真实会话验证还确认了 `low`、`high`、`max` 三档实际进入请求头。
+测试覆盖：档位提取（顺序、名称、默认回退）、pending/current 选择、完整 provider/model 负载、无推理元数据模型、OKLCH 色相单调/明度平缓/等距分档，以及 0..1000 连续 range 的量化吸附。包检查会核对 `dsh.bundle` 与 `dsh.client` 清单、exports、locale 元数据和展示文件。除单元测试外，上面的真实会话验证还确认了 `low`、`high`、`max` 三档实际进入请求头。
 
 本地开发安装：
 
@@ -132,7 +138,7 @@ dsh plugin --profile desktop add "$PWD"
 | `locale/en.json`、`locale/zh.json` | 插件管理器标题/描述元数据 |
 | `icon.svg` | 原创滑块图标 |
 | `tests/`、`scripts/` | 单元测试和包清单检查 |
-| `screenshots.json`、`assets/` | 市场截图声明和真实界面截图 |
+| `screenshots.json`、`assets/` | 市场截图声明和真实 v1.1.0 界面截图 |
 
 ## 许可证
 

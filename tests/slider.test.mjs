@@ -13,6 +13,8 @@ const fakeReact = {
   createElement: () => null,
   useCallback: fn => fn,
   useEffect: () => {},
+  useLayoutEffect: () => {},
+  useMemo: fn => fn(),
   useRef: value => ({ current: value }),
   useState: value => [typeof value === 'function' ? value() : value, () => {}],
   useSyncExternalStore: (_subscribe, get) => get(),
@@ -26,7 +28,10 @@ const fakeRequire = id => {
 await import(pathToFileURL(resolve(import.meta.dirname, '../client.js')).href);
 assert.equal(loaded.id, 'dsh-inline-effort-slider');
 const plugin = loaded.factory(fakeRequire);
-const { levelsOf, effectiveLevel, selectionForEffort } = plugin.__internals;
+const {
+  levelsOf, effectiveLevel, selectionForEffort,
+  paletteAt, effortPaletteFor, nearestLevelIndex, rangeValueForLevel,
+} = plugin.__internals;
 
 const state = {
   current: { provider: 'example', model: 'think-model', reasoningEffort: 'high' },
@@ -56,6 +61,37 @@ assert.equal(effectiveLevel({ ...state, pending: { provider: 'example', model: '
 assert.deepEqual(selectionForEffort(state.current, 'low'), { provider: 'example', model: 'think-model', reasoningEffort: 'low' });
 assert.deepEqual(levelsOf({ ...state, current: { provider: 'example', model: 'plain-model' } }), []);
 assert.deepEqual(levelsOf({ ...state, current: null }), []);
+
+// Perceptual accent: low → high follows one ordered hue path with nearly
+// constant lightness/chroma; four levels land on evenly spaced hue stops.
+const samples = [0, 0.25, 0.5, 0.75, 1].map(paletteAt);
+for (let i = 1; i < samples.length; i += 1) {
+  assert.ok(samples[i].h > samples[i - 1].h, 'hue should advance monotonically');
+  assert.ok(Math.abs(samples[i].l - samples[i - 1].l) < 0.02, 'lightness should not jump');
+  assert.ok(Math.abs(samples[i].c - samples[i - 1].c) < 0.03, 'chroma should not jump');
+}
+const graded = effortPaletteFor(levelsOf(state));
+assert.equal(graded.colors.length, 5);
+assert.match(graded.rail, /^linear-gradient\(90deg, .*100\.00%\)$/);
+assert.match(graded.colors[0], /^oklch\(/);
+assert.match(graded.colors[4], /^oklch\(/);
+const hueGaps = graded.colors.slice(1).map((_, i) => {
+  const h = color => Number(color.match(/([0-9.]+)\)$/)[1]);
+  return h(graded.colors[i + 1]) - h(graded.colors[i]);
+});
+assert.ok(Math.max(...hueGaps) - Math.min(...hueGaps) < 0.2, 'hue stops should be evenly spaced');
+
+// The native range is a 0..1000 continuous control; only the snap boundaries
+// and final destination are discrete, and commits happen once on release.
+assert.equal(rangeValueForLevel(0, 4), 0);
+assert.equal(rangeValueForLevel(1, 4), 333);
+assert.equal(rangeValueForLevel(2, 4), 667);
+assert.equal(rangeValueForLevel(3, 4), 1000);
+assert.equal(nearestLevelIndex(0, 4), 0);
+assert.equal(nearestLevelIndex(166, 4), 0);
+assert.equal(nearestLevelIndex(167, 4), 1);
+assert.equal(nearestLevelIndex(1000, 4), 3);
+assert.equal(nearestLevelIndex(500, 4), 2);
 
 assert.ok(plugin.inject.includes('slots'));
 assert.ok(plugin.inject.includes('modelDirectories'));

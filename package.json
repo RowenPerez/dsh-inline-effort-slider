@@ -1,7 +1,7 @@
 {
   "name": "dsh-inline-effort-slider",
-  "version": "1.0.0",
-  "description": "A draggable reasoning-effort slider embedded in the DeepSeek Harness composer. Drag to switch the current model's supported thinking levels immediately; no extra menu click.",
+  "version": "1.1.0",
+  "description": "A smooth, continuously draggable reasoning-effort slider embedded in the DeepSeek Harness composer, with a cool-to-warm gradient for each advertised thinking level.",
   "type": "module",
   "license": "MIT",
   "author": "RowenPerez",
@@ -41,6 +41,7 @@
     "thinking-level",
     "thinking-depth",
     "slider",
+    "gradient",
     "composer",
     "ui"
   ],
