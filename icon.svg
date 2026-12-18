@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Inline effort slider">
+  <rect x="4.5" y="17.25" width="27" height="3.5" rx="1.75" fill="#c7d7f2"/>
+  <rect x="4.5" y="17.25" width="17.25" height="3.5" rx="1.75" fill="#2f6fed"/>
+  <circle cx="9.25" cy="19" r="1.25" fill="#ffffff"/>
+  <circle cx="18" cy="19" r="1.25" fill="#ffffff" fill-opacity="0.85"/>
+  <circle cx="26.75" cy="19" r="2.4" fill="#2f6fed"/>
+  <circle cx="21.75" cy="19" r="5.2" fill="#2f6fed" stroke="#ffffff" stroke-width="1.5"/>
+  <path d="M15.4 10.2 L18 7.6 L20.6 10.2" fill="none" stroke="#2f6fed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15.4 25.8 L18 28.4 L20.6 25.8" fill="none" stroke="#c7d7f2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

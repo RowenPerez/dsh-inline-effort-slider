@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Inline effort slider",
+    "description": "A draggable reasoning-effort slider inside the composer tool row. Drag or use the arrow keys to switch the current model's advertised reasoning levels; the choice is saved to this session and applies to the next request. Only the levels exposed by the selected model are shown, and a running step keeps the effort it started with."
+  }
+}
