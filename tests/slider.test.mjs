@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 let loaded = null;
 globalThis.window = {
@@ -30,7 +31,7 @@ assert.equal(loaded.id, 'dsh-inline-effort-slider');
 const plugin = loaded.factory(fakeRequire);
 const {
   levelsOf, effectiveLevel, selectionForEffort,
-  paletteAt, effortPaletteFor, nearestLevelIndex, rangeValueForLevel,
+  paletteAt, effortPaletteFor, nearestLevelIndex, rangeValueForLevel, rangeValueAtClientX,
 } = plugin.__internals;
 
 const state = {
@@ -92,6 +93,24 @@ assert.equal(nearestLevelIndex(166, 4), 0);
 assert.equal(nearestLevelIndex(167, 4), 1);
 assert.equal(nearestLevelIndex(1000, 4), 3);
 assert.equal(nearestLevelIndex(500, 4), 2);
+
+// Custom slider geometry: the 14px thumb travels inside the 82px track.
+// Coordinates outside either end must clamp instead of throwing or escaping.
+assert.equal(rangeValueAtClientX(107, 100, 82), 0);
+assert.equal(rangeValueAtClientX(175, 100, 82), 1000);
+assert.equal(rangeValueAtClientX(141, 100, 82), 500);
+assert.equal(rangeValueAtClientX(-500, 100, 82), 0);
+assert.equal(rangeValueAtClientX(999, 100, 82), 1000);
+assert.equal(rangeValueAtClientX(141, 100, 10), 0);
+
+// Regression guard for the v1.2.0 replacement: dragging no longer uses the
+// browser's native range control (which laid out on every pointer update) and
+// instead drives compositor transforms on a custom role=slider with capture.
+const source = readFileSync(resolve(import.meta.dirname, '../client.js'), 'utf8');
+assert.match(source, /role: 'slider'/);
+assert.doesNotMatch(source, /type: 'range'/);
+assert.match(source, /setPointerCapture\(/);
+assert.match(source, /requestAnimationFrame\(/);
 
 assert.ok(plugin.inject.includes('slots'));
 assert.ok(plugin.inject.includes('modelDirectories'));

@@ -4,30 +4,38 @@
 
 一个直接嵌入 **DeepSeek Harness 聊天输入框工具行** 的推理等级滑块。滑块跟随指针连续移动，颜色从冷蓝平滑走到玫粉；松手吸附到最近的可用等级。无需点开模型菜单，也没有额外的确认或“应用”按钮。
 
-![v1.1.0 的 DSH 输入区滑块：Max 档位，蓝到玫粉的渐变轨道与同色滑块](assets/screenshot-1.png)
+![v1.2.0 的 DSH 输入区滑块：High 档位，蓝到玫粉的渐变轨道与按位置连续取色的拇指](assets/screenshot-1.png)
 
-截图来自 v1.1.0 热更新进当前已安装插件后的真实 DSH Desktop 窗口。
+截图来自已激活 v1.2.0 bundle 的真实 DSH Desktop 窗口。
 
 ### 已确认行为（选择链路，自 v1.0.0 起未变）
 
 测试机为 DSH `0.3.0-rc.4`、DeepSeek 账号路由。安装后真实 DSH Desktop 输入框工具行中显示滑块，初始档位为 `High`。随后会话日志中的真实请求头依次记录到 **`reasoningEffort: "low"`**、**`"high"`**（拖回）、**`"max"`**（最高档）；测试结束后已把档位恢复为 `High`。槽位注册检查同样显示 `dsh-inline-effort-slider:inline-effort-slider` 为 `active: true`。这证明档位不只是界面显示变化，而是官方会话选择与下一次模型请求都使用了对应等级。
 
-### v1.1.0：更顺滑的拖动与渐变配色
+### v1.2.0：先定位根因，再重写拖动路径
 
-**卡顿根因。** v1.0.0 用受控的离散 range，并且每跨过一档就在 `onChange` 里调用 `directory.select()`。移动时同步写入模型 store 的 `pending`，`useSyncExternalStore` 随即让整个控件（style 元素、档位扫描、配色、range 值）重渲染，同时发起 Host 选择 RPC。快速拖动会叠加多次 pending 更新、RPC 往返与 React 提交，于是受控滑块会落后于指针；四档 `step=1` 也只能跳档，不能跟随指针。
+v1.1.0 的连续原生 range 在真实使用中仍不顺手。我在真实 composer、完整插件集下做了测量（约 2.8 秒内 451 次 pointermove）：
 
-**优化手段。** range 改为非受控的连续原生控件（0..1000）。拖动期间 `onChange` 只记录最新数值并合并到一个 `requestAnimationFrame`，由回调通过 ref 直接更新 CSS 变量、档位文字和 ARIA 值；每次指针移动都不写 React state、不调用 `directory.select()`、不重渲染。指针抬起时才吸附到最近档位并只提交一次，提交的官方选择负载完全未变。方向键 / Home / End 每次按键只吸附一档并提交一次。单个全局 pointerup 监听器加 `dragging` 标记让释放幂等，滑出 82 px 轨道也能正常收尾。
+- 拖动期间 **0 次 React 重渲染**、**0 次 `directory.select()` 调用**，证明热路径不是 React 或选择 store。
+- v1.1.0 的成本来自：原生 range 在每个 input 事件上做内部布局（456 次布局，0.138 秒），以及每帧写入继承的 CSS 自定义属性引发的样式重算（921 次，0.204 秒）。同一工具行里的普通原生 range 对照：438 次布局，但样式重算仅 0.019 秒；这样把原生控件成本与插件额外样式失效分离开来。
+- v1.2.0 自定义滑块：同一拖动 **布局 8 次（0.003 秒）**、**样式重算 476 次**、**主线程任务 0.776 秒**；帧间隔 p50/p95 为 6.1/6.2 ms。
 
-**渐变方案。** 每个档位从同一套 OKLCH 极光采样：色相 250°（冰蓝）→ 274° → 298°（紫）→ 322° → 346°（玫粉），明度只从 0.72 缓慢升到 0.75，彩度在 0.14–0.18 间平缓变化。色相单调且等距递进，不会出现亮度突变；滑块、边框、数值文字和已填充轨道使用连续插值的强调色，未填充轨道保持主题中性色。
+完整方法、对照、原始数据和限制见 [PERF.md](PERF.md)。
+
+**具体修改。** 用自定义 `role="slider"` 取代原生 `<input type="range">`：pointer capture 保证拖出 82 px 轨道也能继续收到事件；原生 `pointermove` 监听绕开 React 合成事件；用 `requestAnimationFrame` 合并移动；每帧只写渐变遮罩、拇指和拇指渐变切片的 transform；拖动期间不写 React state、不读布局、不调用 store。松手吸附最近档位并只提交一次，官方选择负载完全未变。方向键、PageUp/PageDown、Home、End 每次按键同样只提交一次。全局 pointerup 兜底加 pointer capture 让释放幂等。
+
+**渐变方案不变。** 轨道仍是 OKLCH 极光：色相 250° → 274° → 298° → 322° → 346°，明度 0.72 → 0.75，彩度 0.14–0.18。轨道改为静态满宽渐变，遮罩负责揭示已填充部分；拇指显示其位置对应的同一渐变切片，因此拖动时颜色连续。边框和数值文字随最近档位强调色作 140ms 过渡。
+
+自动测量没有复现可见掉帧，发布时也尚未由用户完成最终桌面的手动拖动手感确认，因此这里不声称人工验收已通过。
 
 ## 功能
 
 - **嵌入输入区、随文档流排布：**在 composer 右侧工具行增加一个紧凑控件，位于提示词增强按钮之前；不覆盖编辑区、模型入口、麦克风或发送按钮。窗口较窄时由宿主自带的响应式机制收起模型文字，而滑块仍显示当前档位；更窄的视口会隐藏标题文字并缩短滑轨。
-- **连续拖动、松手一次提交：**拖动时滑块、进度轨、强调色和最近档位文字按动画帧更新；松手后吸附到最近的真实档位并提交一次选择，没有第二次点击或菜单操作。
+- **连续拖动、松手一次提交：**拖动时拇指、遮罩和拇指渐变切片以对合成层友好的 transform 按动画帧移动；松手后吸附到最近的真实档位并提交一次选择，没有第二次点击或菜单操作。
 - **显示当前等级：**轨道右侧显示 DSH 模型目录提供的等级名称（如 `High`）。保存过程中会显示一个小圆点，并把 `data-busy` 标记为 `true`。
 - **只显示模型真实支持的等级：**档位不写死为低/中/高。插件读取 DSH 官方模型目录里当前模型的 `reasoning.efforts`，顺序与名称全部来自宿主。模型不支持可调推理等级时不显示控件。
 - **与官方模型菜单共用同一选择通道：**提交完整的 `{ provider, model, reasoningEffort }` 到按会话的官方 `ModelDirectory.select()`；不改 provider/model，只改推理档位。下一次请求生效；正在执行的步骤按 DSH 语义保持开始时的档位。
-- **键盘可访问：**原生滑块支持左右/上下方向键、Home/End，读屏值使用官方档位名。
+- **键盘可访问：**自定义 `role="slider"` 支持左右/上下方向键、PageUp/PageDown、Home/End，读屏值使用官方档位名。
 - **失败可见：**写入失败时保留/回到上次已提交档位，在控件旁显示 `!` 提示，错误详情放在标题与无障碍文本中，不影响输入框。
 
 ## 环境要求
@@ -50,7 +58,7 @@
 从 [最新 Release](https://github.com/RowenPerez/dsh-inline-effort-slider/releases/latest) 下载预构建 tarball 后添加：
 
 ```sh
-dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.1.0/dsh-inline-effort-slider-1.1.0.tgz
+dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.2.0/dsh-inline-effort-slider-1.2.0.tgz
 ```
 
 如果你的当前 profile 是 `web`，把 `desktop` 换成 `web`。
@@ -117,7 +125,7 @@ node tests/slider.test.mjs
 node scripts/check-package.mjs
 ```
 
-测试覆盖：档位提取（顺序、名称、默认回退）、pending/current 选择、完整 provider/model 负载、无推理元数据模型、OKLCH 色相单调/明度平缓/等距分档，以及 0..1000 连续 range 的量化吸附。包检查会核对 `dsh.bundle` 与 `dsh.client` 清单、exports、locale 元数据和展示文件。除单元测试外，上面的真实会话验证还确认了 `low`、`high`、`max` 三档实际进入请求头。
+测试覆盖：档位提取（顺序、名称、默认回退）、pending/current 选择、完整 provider/model 负载、无推理元数据模型、OKLCH 色相单调/明度平缓/等距分档、0..1000 量化吸附，以及自定义滑块的指针坐标夹取/行程几何；另有静态回归检查防止拖动路径重新引入原生 range。包检查会核对 `dsh.bundle` 与 `dsh.client` 清单、exports、locale 元数据和展示文件。除单元测试外，上面的真实会话验证还确认了 `low`、`high`、`max` 三档实际进入请求头。
 
 本地开发安装：
 
@@ -138,7 +146,8 @@ dsh plugin --profile desktop add "$PWD"
 | `locale/en.json`、`locale/zh.json` | 插件管理器标题/描述元数据 |
 | `icon.svg` | 原创滑块图标 |
 | `tests/`、`scripts/` | 单元测试和包清单检查 |
-| `screenshots.json`、`assets/` | 市场截图声明和真实 v1.1.0 界面截图 |
+| `PERF.md`、`perf/` | 可复现的拖动测量方法、测量脚本和修改前后原始数据 |
+| `screenshots.json`、`assets/` | 市场截图声明和真实 v1.2.0 界面截图 |
 
 ## 许可证
 

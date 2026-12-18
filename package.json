@@ -1,7 +1,7 @@
 {
   "name": "dsh-inline-effort-slider",
-  "version": "1.1.0",
-  "description": "A smooth, continuously draggable reasoning-effort slider embedded in the DeepSeek Harness composer, with a cool-to-warm gradient for each advertised thinking level.",
+  "version": "1.2.0",
+  "description": "A lightweight, compositor-driven reasoning-effort slider inside the DeepSeek Harness composer, with a cool-to-warm OKLCH gradient for each advertised thinking level.",
   "type": "module",
   "license": "MIT",
   "author": "RowenPerez",
@@ -31,6 +31,8 @@
     "README.md",
     "README.zh.md",
     "CHANGELOG.md",
+    "PERF.md",
+    "perf",
     "LICENSE"
   ],
   "keywords": [
@@ -42,6 +44,7 @@
     "thinking-depth",
     "slider",
     "gradient",
+    "performance",
     "composer",
     "ui"
   ],

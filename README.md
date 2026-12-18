@@ -4,31 +4,39 @@ English | [中文](README.zh.md)
 
 A small reasoning-effort slider that lives **inside the DeepSeek Harness composer tool row**. The thumb follows the pointer continuously, shifting through a cool-to-warm palette as it moves; release to snap to the nearest advertised level. No model-menu click, no confirmation dialog, no Apply button.
 
-![The v1.1.0 slider in the DSH composer at Max, with its blue-to-rose gradient rail and tinted thumb](assets/screenshot-1.png)
+![The v1.2.0 slider in the DSH composer at High, with its blue-to-rose gradient rail and continuously colored thumb](assets/screenshot-1.png)
 
-The screenshot is from the real DSH Desktop window after v1.1.0 was hot-reloaded into the installed plugin.
+The screenshot is from the real DSH Desktop window with the v1.2.0 bundle active.
 
 ### Verified behavior (selection path, unchanged since v1.0.0)
 
 On the test machine (DSH `0.3.0-rc.4`, DeepSeek account route) the installed UI showed the slider inside the composer at `High`. The live session log then recorded actual request headers using **`reasoningEffort: "low"`**, **`"high"`**, and **`"max"`** after slider changes — the highest stop was reached by moving the slider, and the setting was restored to `High` afterwards. The slot registry confirmed the occupant `dsh-inline-effort-slider:inline-effort-slider` was `active: true`. This verifies that the value is not merely drawn: the official session selection and the next model request use the chosen level.
 
-### v1.1.0 — smoother drag and gradient colors
+### v1.2.0 — measured root cause and custom slider
 
-**Root cause of the stutter.** v1.0.0 submitted `directory.select()` on every detent crossing while the native range was a controlled input. A pointer move synchronously set the model store's `pending` state, notified `useSyncExternalStore`, and re-rendered the whole control (style element, catalog scan, palette, range value); it also started a Host selection RPC. A quick drag stacked pending updates, RPC round-trips and React commits, so the controlled thumb could lag behind the pointer. The four-stop `step=1` range also moved in discrete jumps instead of following the pointer.
+After v1.1.0, the continuous native range still felt wrong. Profiling the real composer with the full plugin set (451 pointer moves over about 2.8 s) gave hard evidence that the hot path was **not React and not the selection store**: during the drag there were **0 React renders** and **0 `directory.select()` calls**. The costs were the native range's own layout on every input event, plus the inherited CSS custom properties written by every animation frame:
 
-**Fix.** The range is now an uncontrolled, continuous 0..1000 native control. During a drag, `onChange` only stores the latest value and schedules one `requestAnimationFrame`; that frame updates CSS custom properties, the label and the ARIA value through refs. There is no React state write, no `directory.select()` call and no rerender per pointer move. On pointer-up the value snaps to the nearest advertised level and calls the unchanged official selection payload once. Arrow keys / Home / End snap by one level and commit once per key. One global pointer-up listener plus a `dragging` ref makes release idempotent and lets drags that leave the 82 px track finish cleanly.
+- v1.1.0: 451 input events, 456 layouts, 921 style recalculations, 0.138 s layout time, 0.204 s style time, 0.932 s main-thread task time.
+- A plain native range inserted into the same tool row: 438 layouts but only 0.019 s style time. That isolates the native-range layout cost and the plugin's extra style invalidation.
+- v1.2.0 custom slider: **8 layouts** (0.003 s), **476 style recalculations**, **0.776 s task time** for the same drag. Frame p50/p95 were 6.1/6.2 ms.
 
-**Gradient scheme.** Each level position is sampled from an OKLCH aurora: hue 250° (ice blue) → 274° → 298° (violet) → 322° → 346° (rose), while lightness stays 0.72–0.75 and chroma 0.14–0.18. Hue therefore walks monotonically and evenly with no brightness jump. The thumb, border, value label and filled rail use the continuously interpolated accent; the unfilled rail stays theme-neutral.
+The complete method, control experiment, raw numbers and limitations are in [PERF.md](PERF.md).
+
+**Fix.** The native `<input type="range">` is replaced by a custom `role="slider"`. It captures the pointer, listens to native `pointermove` events (no React synthetic-event dispatch on the hot loop), and coalesces moves into one `requestAnimationFrame`. Each frame writes only transforms for the gradient cover, thumb and the thumb's gradient slice; there is no React state write, no layout read and no store call during the drag. Pointer-up snaps to the nearest real level and calls the unchanged official selection payload once. Keyboard arrows, PageUp/PageDown, Home and End do the same once per key. A global pointer-up fallback plus pointer capture makes release idempotent, including drags that leave the 82 px track.
+
+**Gradient unchanged.** The rail still uses the OKLCH aurora 250° → 274° → 298° → 322° → 346° with lightness 0.72 → 0.75 and chroma 0.14–0.18. It is now a static full-width gradient; the moving cover reveals it and the thumb displays the matching gradient slice under its position, so the thumb stays continuously colored while moving. The border and value label follow the nearest level accent with a short transition.
+
+The automated harness did not reproduce visible dropped frames, and the final desktop drag was not manually tested by the user at the time of publication, so no claim of passed manual acceptance is made here.
 
 ## What it does
 
 - **Inline, in flow:** adds one compact control to the composer's right-hand tool row. It sits before the prompt-enhance button and never overlays the editor, model trigger, microphone or send button. When the row gets tight, the host's own responsive model trigger can collapse to its icon while the slider stays readable; on narrow viewports the caption is hidden and the range narrows.
-- **Continuous drag, one commit on release:** the thumb, progress rail, accent color and nearest-level caption update in animation frames while the pointer moves; releasing snaps to the nearest real level and submits one selection. There is no extra click or menu visit.
+- **Continuous drag, one commit on release:** thumb, cover and gradient slice move as compositor-friendly transforms in animation frames while the pointer moves; releasing snaps to the nearest real level and submits one selection. There is no extra click or menu visit.
 - **Shows the live level:** the current effort name from DSH's own model catalog is printed beside the track (for example `High`). While the selection is being saved, a small accent dot and `data-busy="true"` mark the pending state.
 - **Uses only the model's real levels:** the plugin never hard-codes `low` / `medium` / `high` / `max`. It reads the current entry's `reasoning.efforts` from DSH's official model directory, in the exact order and with the exact names supplied by the host. Models without adjustable reasoning efforts show no control.
 - **Same selection path as the built-in menu:** the full `{ provider, model, reasoningEffort }` selection is submitted through the per-session official `ModelDirectory.select()`. That is the same state the native model menu reads and the same path that persists the selection for future requests. The provider and model are left unchanged.
 - **Next request uses it:** the choice is written to the current session and applies at the next prompt-assembly boundary. A step that is already running keeps the effort it started with, by DSH's normal semantics.
-- **Keyboard accessible:** the native range responds to Left/Right/Up/Down/Home/End. Its accessible value text is the official effort name. When the model changes, the control follows the new model's advertised levels automatically.
+- **Keyboard accessible:** the custom `role="slider"` responds to Left/Right/Up/Down, PageUp/PageDown, Home and End, and exposes the official effort name as its accessible value text. When the model changes, the control follows the new model's advertised levels automatically.
 - **Failure is visible:** a rejected selection keeps/reverts to the last committed level and shows a small `!` badge with the error in its title/accessible name. It never blocks the composer.
 
 ## Requirements
@@ -51,7 +59,7 @@ On the test machine (DSH `0.3.0-rc.4`, DeepSeek account route) the installed UI 
 Download the tarball attached to the [latest Release](https://github.com/RowenPerez/dsh-inline-effort-slider/releases/latest) and add it to your DSH profile:
 
 ```sh
-dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.1.0/dsh-inline-effort-slider-1.1.0.tgz
+dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.2.0/dsh-inline-effort-slider-1.2.0.tgz
 ```
 
 Use `web` in place of `desktop` if that is your active DSH profile.
@@ -119,7 +127,7 @@ node tests/slider.test.mjs
 node scripts/check-package.mjs
 ```
 
-The test file covers the advertised-level extraction (order/names/fallback), the default and pending effort selection, the full provider/model payload, models without reasoning metadata, the ordered OKLCH hue stops/equal spacing, and the 0..1000 range quantization and snapping. The package check verifies the `dsh.bundle` + `dsh.client` manifest, exports, locale metadata and required display files. The real-session verification above additionally confirmed `low`, `high`, and `max` request headers.
+The test file covers the advertised-level extraction (order/names/fallback), the default and pending effort selection, the full provider/model payload, models without reasoning metadata, the ordered OKLCH hue stops/equal spacing, the 0..1000 quantization and snapping, and the custom slider's pointer-coordinate clamp/travel geometry. It also guards against reintroducing a native range on the drag path. The package check verifies the `dsh.bundle` + `dsh.client` manifest, exports, locale metadata and required display files. The real-session verification above additionally confirmed `low`, `high`, and `max` request headers.
 
 Local installation for development:
 
@@ -140,7 +148,8 @@ or install the directory via the DSH Plugins panel. There are no install scripts
 | `locale/en.json`, `locale/zh.json` | Plugin Manager title/description metadata |
 | `icon.svg` | original slider artwork |
 | `tests/`, `scripts/` | unit test and manifest/package check |
-| `screenshots.json`, `assets/` | marketplace screenshot declaration and real v1.1.0 usage screenshot |
+| `PERF.md`, `perf/` | reproducible drag-profiling method, harness and raw before/after measurements |
+| `screenshots.json`, `assets/` | marketplace screenshot declaration and real v1.2.0 usage screenshot |
 
 ## License
 
