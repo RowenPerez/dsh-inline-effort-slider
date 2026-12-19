@@ -16,6 +16,17 @@ the track, and records:
   `selectCalls`, `commits`, `pointerdowns`, `pointerups`, `keydowns`, `accentUpdates`;
 - the rendered value before/after release and any page errors.
 
+`measure-threshold.mjs` is the boundary-aware profiler used for the v1.3.0 fix. It
+first commits the lowest level with the keyboard Home key, then holds the pointer
+down on the left and drags 450 moves to the right. It records the rAF timestamps in
+their original order, a MutationObserver on the root's style/data attributes and the
+value label text, the CSS transitions running on the root and label at those
+mutations, long tasks, DevTools metrics, and the plugin counters before/after release.
+The raw v1.2.0 and v1.3.0 boundary runs are
+`results/v1.2.0-threshold-before.json` (three boundary mutation groups, five
+transitions per group) and `results/v1.3.0-threshold-after.json` (zero boundary
+mutations, zero transitions, zero layouts, one commit/select after release).
+
 ## Run it
 
 1. Use DSH `0.3.0-rc.4` with a **non-Desktop** Web profile that has this plugin
@@ -31,6 +42,9 @@ the track, and records:
    ```sh
    DSH_WEB_TOKEN_URL='http://127.0.0.1:<port>/?token=<token>' \
      node perf/measure-drag.mjs perf/results/my-run.json
+
+   DSH_WEB_TOKEN_URL='http://127.0.0.1:<port>/?token=<token>' \
+     node perf/measure-threshold.mjs perf/results/my-threshold-run.json
    ```
 
    On Windows PowerShell, set `$env:DSH_WEB_TOKEN_URL` and optionally
@@ -44,6 +58,10 @@ session content.
 
 - The composer must already show a model with at least two reasoning levels. The
   script waits for `.dshes-range` and does not select a model for you.
+- The published v1.3.0 threshold run used a cloned full desktop profile (all current
+  plugins) at DPR 1.5, viewport 1414×823. A minimal web profile with only this
+  plugin is enough to reproduce the structural measurements; the full profile is
+  closer to the Desktop environment.
 - For a same-location control, insert a plain native range into the same tool-row
   container as the plugin and repeat the drag. The results in `results/` include that
   control.

@@ -4,15 +4,23 @@ English | [中文](README.zh.md)
 
 A small reasoning-effort slider that lives **inside the DeepSeek Harness composer tool row**. The thumb follows the pointer continuously, shifting through a cool-to-warm palette as it moves; release to snap to the nearest advertised level. No model-menu click, no confirmation dialog, no Apply button.
 
-![The v1.2.0 slider in the DSH composer at High, with its blue-to-rose gradient rail and continuously colored thumb](assets/screenshot-1.png)
+![The v1.3.0 slider in the DSH composer at High, with its blue-to-rose gradient rail and continuously colored thumb](assets/screenshot-1.png)
 
-The screenshot is from the real DSH Desktop window with the v1.2.0 bundle active.
+The screenshot is from the real DSH Desktop window with the v1.3.0 bundle active.
 
 ### Verified behavior (selection path, unchanged since v1.0.0)
 
 On the test machine (DSH `0.3.0-rc.4`, DeepSeek account route) the installed UI showed the slider inside the composer at `High`. The live session log then recorded actual request headers using **`reasoningEffort: "low"`**, **`"high"`**, and **`"max"`** after slider changes — the highest stop was reached by moving the slider, and the setting was restored to `High` afterwards. The slot registry confirmed the occupant `dsh-inline-effort-slider:inline-effort-slider` was `active: true`. This verifies that the value is not merely drawn: the official session selection and the next model request use the chosen level.
 
-### v1.2.0 — measured root cause and custom slider
+### v1.3.0 — the mid-drag hitch was level-boundary work
+
+The v1.2.0 custom slider removed the native-range layout, but dragging still hitched once when crossing a level. The remaining trigger was in `paintVisual`: whenever the nearest level changed it still updated the root `--dshes-accent` custom property, `data-effort-id`, `data-effort-index`, the value label and two ARIA attributes while the pointer was down. A MutationObserver holding the pointer mid-drag recorded those updates at each of the three boundaries in a full drag; immediately after a boundary, `getAnimations()` reported **four border-colour CSS transitions plus a value-label colour transition, each 140 ms**. Those transitions were absent between boundaries. The previous aggregate frame metrics missed this because the headless test still met its frame deadline.
+
+v1.3.0 makes the paint path **transform-only**. `paintVisual` no longer computes the nearest level or writes any label, ARIA, dataset, accent, transition, React state or store state. The label, tint and ARIA value come from committed React state and change once on release (or per keyboard step); the two colour transitions were removed. Crossing a level boundary now performs exactly the same work as crossing any other pixel.
+
+Validation on DSH 0.3.0-rc.4 with the full desktop-plugin set at DPR 1.5: a continuous **Off→Max** drag produced **451 frames over 2.72 s**, mean 6.06 ms, p95 6.2 ms, max 6.4 ms, with **no frame above 8.3 ms**. During the drag: **0 React renders, 0 `directory.select()` calls, 0 commits, 0 layout passes, 0 root/label mutations and 0 running animations**. On release: **1 commit, 1 select**, and the UI updated to `Max`. Raw before/after data is in [PERF.md](PERF.md).
+
+### v1.2.0 — measured root cause and custom slider (history)
 
 After v1.1.0, the continuous native range still felt wrong. Profiling the real composer with the full plugin set (451 pointer moves over about 2.8 s) gave hard evidence that the hot path was **not React and not the selection store**: during the drag there were **0 React renders** and **0 `directory.select()` calls**. The costs were the native range's own layout on every input event, plus the inherited CSS custom properties written by every animation frame:
 
@@ -24,15 +32,15 @@ The complete method, control experiment, raw numbers and limitations are in [PER
 
 **Fix.** The native `<input type="range">` is replaced by a custom `role="slider"`. It captures the pointer, listens to native `pointermove` events (no React synthetic-event dispatch on the hot loop), and coalesces moves into one `requestAnimationFrame`. Each frame writes only transforms for the gradient cover, thumb and the thumb's gradient slice; there is no React state write, no layout read and no store call during the drag. Pointer-up snaps to the nearest real level and calls the unchanged official selection payload once. Keyboard arrows, PageUp/PageDown, Home and End do the same once per key. A global pointer-up fallback plus pointer capture makes release idempotent, including drags that leave the 82 px track.
 
-**Gradient unchanged.** The rail still uses the OKLCH aurora 250° → 274° → 298° → 322° → 346° with lightness 0.72 → 0.75 and chroma 0.14–0.18. It is now a static full-width gradient; the moving cover reveals it and the thumb displays the matching gradient slice under its position, so the thumb stays continuously colored while moving. The border and value label follow the nearest level accent with a short transition.
+**Gradient unchanged.** The rail still uses the OKLCH aurora 250° → 274° → 298° → 322° → 346° with lightness 0.72 → 0.75 and chroma 0.14–0.18. It is now a static full-width gradient; the moving cover reveals it and the thumb displays the matching gradient slice under its position, so the thumb stays continuously colored while moving. Border and value-label colors are rendered from committed state after release; no colour transition runs during the drag.
 
-The automated harness did not reproduce visible dropped frames, and the final desktop drag was not manually tested by the user at the time of publication, so no claim of passed manual acceptance is made here.
+Even before v1.3.0 the headless harness did not report dropped rAF intervals; the boundary-specific DOM/style/transition work was the reproducible trigger it had missed. Manual desktop drag acceptance was still not performed by the user at publication time, so no claim of passed manual feel is made here.
 
 ## What it does
 
 - **Inline, in flow:** adds one compact control to the composer's right-hand tool row. It sits before the prompt-enhance button and never overlays the editor, model trigger, microphone or send button. When the row gets tight, the host's own responsive model trigger can collapse to its icon while the slider stays readable; on narrow viewports the caption is hidden and the range narrows.
 - **Continuous drag, one commit on release:** thumb, cover and gradient slice move as compositor-friendly transforms in animation frames while the pointer moves; releasing snaps to the nearest real level and submits one selection. There is no extra click or menu visit.
-- **Shows the live level:** the current effort name from DSH's own model catalog is printed beside the track (for example `High`). While the selection is being saved, a small accent dot and `data-busy="true"` mark the pending state.
+- **Shows the current level:** the committed effort name from DSH's own model catalog is printed beside the track (for example `High`). It changes once on release in lockstep with the selection, not at every threshold mid-drag. While the selection is being saved, a small accent dot and `data-busy="true"` mark the pending state.
 - **Uses only the model's real levels:** the plugin never hard-codes `low` / `medium` / `high` / `max`. It reads the current entry's `reasoning.efforts` from DSH's official model directory, in the exact order and with the exact names supplied by the host. Models without adjustable reasoning efforts show no control.
 - **Same selection path as the built-in menu:** the full `{ provider, model, reasoningEffort }` selection is submitted through the per-session official `ModelDirectory.select()`. That is the same state the native model menu reads and the same path that persists the selection for future requests. The provider and model are left unchanged.
 - **Next request uses it:** the choice is written to the current session and applies at the next prompt-assembly boundary. A step that is already running keeps the effort it started with, by DSH's normal semantics.
@@ -59,7 +67,7 @@ The automated harness did not reproduce visible dropped frames, and the final de
 Download the tarball attached to the [latest Release](https://github.com/RowenPerez/dsh-inline-effort-slider/releases/latest) and add it to your DSH profile:
 
 ```sh
-dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.2.0/dsh-inline-effort-slider-1.2.0.tgz
+dsh plugin --profile desktop add https://github.com/RowenPerez/dsh-inline-effort-slider/releases/download/v1.3.0/dsh-inline-effort-slider-1.3.0.tgz
 ```
 
 Use `web` in place of `desktop` if that is your active DSH profile.
@@ -127,7 +135,7 @@ node tests/slider.test.mjs
 node scripts/check-package.mjs
 ```
 
-The test file covers the advertised-level extraction (order/names/fallback), the default and pending effort selection, the full provider/model payload, models without reasoning metadata, the ordered OKLCH hue stops/equal spacing, the 0..1000 quantization and snapping, and the custom slider's pointer-coordinate clamp/travel geometry. It also guards against reintroducing a native range on the drag path. The package check verifies the `dsh.bundle` + `dsh.client` manifest, exports, locale metadata and required display files. The real-session verification above additionally confirmed `low`, `high`, and `max` request headers.
+The test file covers the advertised-level extraction (order/names/fallback), the default and pending effort selection, the full provider/model payload, models without reasoning metadata, the ordered OKLCH hue stops/equal spacing, the 0..1000 quantization and snapping, and the custom slider's pointer-coordinate clamp/travel geometry. It also guards against reintroducing a native range and against putting label/ARIA/accent/dataset/transition work back into `paintVisual`. The package check verifies the `dsh.bundle` + `dsh.client` manifest, exports, locale metadata and required display files. The real-session verification above additionally confirmed `low`, `high`, and `max` request headers.
 
 Local installation for development:
 

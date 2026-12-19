@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 — 2026-12-19
+
+### Fixed
+
+- **The remaining mid-drag hitch was level-boundary work, not pointer tracking.** In v1.2.0 `paintVisual` still updated the root accent custom property, `data-effort-id`, `data-effort-index`, the value label text and two ARIA attributes whenever the nearest level changed. Each of the three boundaries during a full Off→Max drag (including the middle boundary) therefore did DOM/style work while the pointer was still down and started five non-composited CSS transitions (four border-colour transitions plus the value-label colour transition, each 140 ms). This boundary-specific work was absent between boundaries; the previous aggregate frame metrics missed it because the headless test still met its frame deadline.
+- v1.3.0 makes the drag paint path **transform-only**: `paintVisual` no longer calculates the nearest level or writes any label, ARIA, accent, dataset, transition or store state. The label, tint and ARIA value are rendered from committed state and change once the selection commits on release (or per keyboard step). The two colour transitions were removed.
+- Validation from the real composer (DSH 0.3.0-rc.4, full desktop-profile clone, DPR 1.5): a continuous Off→Max drag produced 451 frames over 2.72 s with mean 6.06 ms, p95 6.2 ms, max 6.4 ms and no frame above 8.3 ms. During the drag: 0 React renders, 0 `directory.select()` calls, 0 commits, 0 layout passes, 0 root/label attribute or text mutations and 0 running animations at boundary samples. On release: 1 commit and 1 select, then the UI reported Max. See `PERF.md` for method, before/after raw data and limits.
+
+### Changed
+
+- Kept the v1.2.0 custom pointer-captured slider, native pointermove listener, rAF coalescing, transform updates and OKLCH gradient rail. The only drag-path change is that level-specific appearance updates now wait for commit.
+- Added a regression test that fails if `paintVisual` regains `setProperty`, `setAttribute`, `textContent`, `dataset`, nearest-level calculation, palette sampling, commit calls or colour transitions.
+
 ## 1.2.0 — 2026-12-18
 
 ### Fixed

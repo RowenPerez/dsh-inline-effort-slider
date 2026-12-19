@@ -112,6 +112,17 @@ assert.doesNotMatch(source, /type: 'range'/);
 assert.match(source, /setPointerCapture\(/);
 assert.match(source, /requestAnimationFrame\(/);
 
+// Regression guard for the reported mid-drag hitch: the per-frame paint path
+// must be transform-only. Nothing level-specific (label, aria, accent var,
+// dataset, nearest-level calculation or selection) may happen until release.
+const paintStart = source.indexOf('function paintVisual(rawValue) {');
+const paintEnd = source.indexOf('function snapAndCommit(rawValue)');
+assert.ok(paintStart > 0 && paintEnd > paintStart, 'paintVisual block should exist');
+const paintBody = source.slice(paintStart, paintEnd);
+assert.match(paintBody, /\.style\.transform/);
+assert.doesNotMatch(paintBody, /setProperty|setAttribute|textContent|dataset|nearestLevelIndex|paletteAt|commit\(/);
+assert.doesNotMatch(source, /transition:\s*(border-color|color)/);
+
 assert.ok(plugin.inject.includes('slots'));
 assert.ok(plugin.inject.includes('modelDirectories'));
 assert.equal(typeof plugin.apply, 'function');

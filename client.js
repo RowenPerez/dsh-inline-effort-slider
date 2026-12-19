@@ -87,7 +87,6 @@ window.__ModuleLoader__.load({
   white-space: nowrap;
   user-select: none;
   flex: 0 1 auto;
-  transition: border-color 140ms ease;
 }
 .dshes-root[data-dragging='true'] {
   cursor: grabbing;
@@ -191,7 +190,6 @@ window.__ModuleLoader__.load({
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  transition: color 140ms ease;
 }
 .dshes-bit {
   flex: none;
@@ -464,10 +462,7 @@ window.__ModuleLoader__.load({
       const coverRef = useRef(null);
       const thumbRef = useRef(null);
       const thumbPaintRef = useRef(null);
-      const valueLabelRef = useRef(null);
       const geometryRef = useRef({ left: 0, width: 0, travel: 0 });
-      const shownIndexRef = useRef(null);
-      const levelsKeyRef = useRef(null);
       const draggingRef = useRef(false);
       const pointerIdRef = useRef(null);
       const latestRangeValueRef = useRef(0);
@@ -545,7 +540,10 @@ window.__ModuleLoader__.load({
        * Move the custom slider without touching the layout tree. The rail and
        * the color inside the thumb are both the same static, full-width OKLCH
        * gradient; a covering rect and the thumb's gradient slice only receive
-       * transform updates. React state and the model store are untouched here.
+       * transform updates. Nothing level-specific happens at a boundary: no
+       * label, accent, ARIA, dataset, style-transition or store update until
+       * pointer-up, so crossing a level threshold costs exactly the same as
+       * crossing any other pixel of the rail.
        */
       function paintVisual(rawValue) {
         const root = rootRef.current;
@@ -555,7 +553,6 @@ window.__ModuleLoader__.load({
         if (PERF !== null) PERF.paints += 1;
         const value = Math.max(0, Math.min(RANGE_STEPS, Number(rawValue) || 0));
         const fraction = clampUnit(value / RANGE_STEPS);
-        const near = nearestLevelIndex(value, count);
         const thumbPosition = fraction * geometryRef.current.travel;
 
         if (coverRef.current !== null) {
@@ -569,17 +566,6 @@ window.__ModuleLoader__.load({
         if (thumbPaintRef.current !== null) {
           thumbPaintRef.current.style.transform = `translate3d(${(-thumbPosition).toFixed(2)}px, 0, 0)`;
           if (PERF !== null) PERF.transforms += 1;
-        }
-
-        if (shownIndexRef.current !== near) {
-          shownIndexRef.current = near;
-          if (valueLabelRef.current !== null) valueLabelRef.current.textContent = levels[near].name;
-          range.setAttribute('aria-valuetext', levels[near].name);
-          range.setAttribute('aria-valuenow', String(near));
-          root.style.setProperty('--dshes-accent', palette.colors[near] ?? paletteAt(near / (count - 1)).css);
-          if (PERF !== null) PERF.accentUpdates += 1;
-          root.dataset.effortId = levels[near].id;
-          root.dataset.effortIndex = String(near);
         }
       }
 
@@ -697,10 +683,6 @@ window.__ModuleLoader__.load({
 
       // Re-sync after a commit, external model change, rejection, or rollback.
       useLayoutEffect(() => {
-        if (levelsKeyRef.current !== levelsKey) {
-          levelsKeyRef.current = levelsKey;
-          shownIndexRef.current = null;
-        }
         if (draggingRef.current || levels.length < 2) return;
         measureGeometry();
         const target = rangeValueForLevel(index, levels.length);
@@ -716,10 +698,13 @@ window.__ModuleLoader__.load({
           ref: rootRef,
           className: 'dshes-root',
           'data-dsh-inline-effort-slider': '',
+          'data-effort-id': level.id,
+          'data-effort-index': index,
           'data-effort-count': levels.length,
           'data-busy': busy ? 'true' : 'false',
           title: errorText ? t('error', { message: errorText }) : t('tip', { levels: listNames }),
           style: {
+            '--dshes-accent': palette.colors[index] ?? paletteAt(0).css,
             '--dshes-rail': palette.rail,
           },
         },
@@ -732,6 +717,8 @@ window.__ModuleLoader__.load({
           'aria-label': t('label'),
           'aria-valuemin': 0,
           'aria-valuemax': levels.length - 1,
+          'aria-valuenow': index,
+          'aria-valuetext': level.name,
           'aria-orientation': 'horizontal',
           'aria-busy': busy ? 'true' : 'false',
           'aria-invalid': errorText ? 'true' : undefined,
@@ -789,7 +776,7 @@ window.__ModuleLoader__.load({
           h('div', { ref: coverRef, className: 'dshes-cover' })),
         h('div', { ref: thumbRef, className: 'dshes-thumb' },
           h('div', { ref: thumbPaintRef, className: 'dshes-thumb-paint' }))),
-        h('span', { ref: valueLabelRef, className: 'dshes-value', 'data-dshes-value': '', 'aria-live': 'polite' }, level.name),
+        h('span', { className: 'dshes-value', 'data-dshes-value': '', 'aria-live': 'polite' }, level.name),
         busy ? h('span', { className: 'dshes-bit dshes-busy', 'aria-hidden': 'true' }) : null,
         errorText ? h('span', { className: 'dshes-bit dshes-error', role: 'img', 'aria-label': errorText, title: errorText }, '!') : null,
         errorText ? h('span', { className: 'dshes-sr', role: 'status', 'aria-live': 'assertive' }, t('error', { message: errorText })) : null),
